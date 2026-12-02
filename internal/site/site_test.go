@@ -370,3 +370,45 @@ func TestTextIsCompressedAndUnchangedFilesStayCached(t *testing.T) {
 		t.Fatalf("after a restart: %d", rec.Code)
 	}
 }
+
+func TestTheCalendarIsACalendarAndOpenToOtherSites(t *testing.T) {
+	small := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n"
+	big := "BEGIN:VCALENDAR\r\n" + strings.Repeat("BEGIN:VEVENT\r\nSUMMARY:Kronwerke Season 2 startet\r\nEND:VEVENT\r\n", 40) + "END:VCALENDAR\r\n"
+	g := &github{tag: "v1.0.0", arch: archive(t, []file{
+		{name: "index.html", body: "<h1>one</h1>"},
+		{name: "kalender.ics", body: small},
+		{name: "en/calendar.ics", body: big},
+		{name: "termine.json", body: `{"events":[]}`},
+		{name: "data/mods.json", body: `{"mods":[]}`},
+	})}
+	srv := g.server(t)
+	s := &Site{Repo: "kronwerke/website", API: srv.URL, Dir: t.TempDir(), UserAgent: "test"}
+	h := s.Handler()
+	if _, _, err := s.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// plain and compressed, a calendar app is told it is a calendar
+	for _, c := range []struct{ path, want string }{{"/kalender.ics", small}, {"/en/calendar.ics", big}} {
+		rec := ask(t, h, c.path)
+		if rec.Code != 200 || rec.Header().Get("Content-Type") != "text/calendar; charset=utf-8" || rec.Body.String() != c.want {
+			t.Fatalf("%s: %d %q", c.path, rec.Code, rec.Header().Get("Content-Type"))
+		}
+		if rec.Header().Get("Access-Control-Allow-Origin") != "*" || rec.Header().Get("Cache-Control") != "public, max-age=300" {
+			t.Fatalf("%s: %v", c.path, rec.Header())
+		}
+	}
+	gz := ask(t, h, "/en/calendar.ics", "Accept-Encoding", "gzip")
+	if gz.Header().Get("Content-Encoding") != "gzip" || gz.Header().Get("Content-Type") != "text/calendar; charset=utf-8" || unzip(t, gz.Body.Bytes()) != big {
+		t.Fatalf("compressed calendar: %v", gz.Header())
+	}
+	if rec := ask(t, h, "/termine.json"); rec.Code != 200 || rec.Header().Get("Access-Control-Allow-Origin") != "*" || !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") {
+		t.Fatalf("termine.json: %d %v", rec.Code, rec.Header())
+	}
+	// the rest of the site stays as it was
+	if rec := ask(t, h, "/data/mods.json"); rec.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatal("other files are not opened to other sites")
+	}
+	if rec := ask(t, h, "/"); rec.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatal("pages are not opened to other sites")
+	}
+}

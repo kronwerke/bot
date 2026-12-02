@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.1
+
+- Calendar files of the website (`kalender.ics`, `en/calendar.ics`) are sent as `text/calendar`, not as plain text, so calendar apps subscribe to them. They, `termine.json` and `llms.txt` may be read by programs on other sites (`Access-Control-Allow-Origin: *`).
+
 ## 0.13.0
 
 - The server's icon and the bot's own picture come from the website (24.11.2026). `POST /api/admin/brand` with `{"icon": "img/brand/icon-512.png", "avatar": "img/brand/icon-512.png"}` reads the named picture from the website version the bot serves and hands it to Discord; either field may be left out. A new logo is released with the website and set with one call, and no picture travels through the admin API. Only PNG, JPEG and GIF files of the website up to 2 MB are taken.

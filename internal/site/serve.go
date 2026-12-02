@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io/fs"
+	"mime"
 	"net/http"
 	"os"
 	"path"
@@ -35,6 +36,19 @@ var types = map[string]string{
 	".svg":  "image/svg+xml",
 	".xml":  "text/xml; charset=utf-8",
 	".txt":  "text/plain; charset=utf-8",
+	".ics":  "text/calendar; charset=utf-8",
+}
+
+// open are the kinds of files that programs on other sites may read too: the calendar and
+// the dates behind it. They hold nothing a visitor's sign-in could change.
+func open(name string) bool {
+	return path.Ext(name) == ".ics" || name == "/termine.json" || name == "/llms.txt"
+}
+
+func init() {
+	// the file server does not know calendar files and would send them as plain text,
+	// which some calendar apps refuse to subscribe to
+	mime.AddExtensionType(".ics", types[".ics"])
 }
 
 // pictures stay in the browser for a day and are then shown from the cache while the
@@ -161,6 +175,9 @@ func (c *catalog) serve(w http.ResponseWriter, r *http.Request) bool {
 	}
 	h := w.Header()
 	h.Set("Cache-Control", lifetime(r, name))
+	if open(name) {
+		h.Set("Access-Control-Allow-Origin", "*")
+	}
 	if strings.HasSuffix(name, ".html") {
 		guard(h)
 	}
