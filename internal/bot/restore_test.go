@@ -57,7 +57,7 @@ func TestRenamedAccountsKeepTheirPlaces(t *testing.T) {
 
 	// the first pass learns the UUIDs by name
 	r := &rosterView{Streamers: []rosterStreamer{{UUID: carla, Name: "Carla", Granted: true, Invited: []rosterPlayer{{UUID: ben, Name: "Ben"}}}}}
-	b.learnFrom(r)
+	b.learnFrom(r, false)
 	if g, _ := st.Grant("1"); g.UUID != carla {
 		t.Fatalf("grant uuid: %+v", g)
 	}
@@ -67,7 +67,7 @@ func TestRenamedAccountsKeepTheirPlaces(t *testing.T) {
 
 	// both rename; Core shows the new names under the same UUIDs
 	r = &rosterView{Streamers: []rosterStreamer{{UUID: carla, Name: "CarlaTV", Granted: true, Invited: []rosterPlayer{{UUID: ben, Name: "Benno"}}}}}
-	out := b.learnFrom(r)
+	out := b.learnFrom(r, false)
 	if out == "" {
 		t.Fatal("no rename reported")
 	}

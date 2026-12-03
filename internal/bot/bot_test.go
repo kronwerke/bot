@@ -373,6 +373,8 @@ type fakeRCON struct {
 	mu   sync.Mutex
 	cmds []string
 	addr string
+	// answer, when set and not empty for a command, is what the server says to it
+	answer func(cmd string) string
 }
 
 func newFakeRCON(t *testing.T) *fakeRCON {
@@ -418,9 +420,15 @@ func newFakeRCON(t *testing.T) *fakeRCON {
 					case 2:
 						f.mu.Lock()
 						f.cmds = append(f.cmds, body)
+						own := ""
+						if f.answer != nil {
+							own = f.answer(body)
+						}
 						f.mu.Unlock()
 						answer := "OK"
 						switch {
+						case own != "":
+							answer = own
 						case strings.HasPrefix(body, "kw admin grant "):
 							answer = "OK granted"
 						case strings.HasPrefix(body, "kw admin invite "):

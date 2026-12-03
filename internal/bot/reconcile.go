@@ -35,7 +35,7 @@ func (b *Bot) reconcile(ctx context.Context, apply bool) (string, error) {
 		}
 	}
 	var lines []string
-	if out := b.learnAccounts(); out != "" {
+	if out := b.learnAccounts(apply); out != "" {
 		lines = append(lines, out)
 	}
 
@@ -188,15 +188,15 @@ func (b *Bot) lostRole(m *discord.Member, g store.Grant) bool {
 
 // learnAccounts takes the UUIDs and current names from Core's roster: entries from before
 // the bot kept UUIDs get theirs, and a renamed account keeps its place under the new name.
-func (b *Bot) learnAccounts() string {
+func (b *Bot) learnAccounts(apply bool) string {
 	r, err := b.roster()
 	if err != nil {
 		return ""
 	}
-	return b.learnFrom(r)
+	return b.learnFrom(r, apply)
 }
 
-func (b *Bot) learnFrom(r *rosterView) string {
+func (b *Bot) learnFrom(r *rosterView, apply bool) string {
 	byName := map[string]string{} // lower name -> uuid
 	nameOf := map[string]string{} // uuid -> current name
 	for _, s := range r.Streamers {
@@ -247,18 +247,24 @@ func (b *Bot) learnFrom(r *rosterView) string {
 	if len(renamed) > 0 {
 		lines = append(lines, "Neue Minecraft-Namen übernommen: "+strings.Join(renamed, ", ")+".")
 	}
-	if out := b.followRoster(r); out != "" {
+	if out := b.followRoster(r, apply); out != "" {
 		lines = append(lines, out)
 	}
 	return strings.Join(lines, "\n")
 }
 
 // followRoster takes over what the team changed in game or in the admin panel: a slot
-// taken back there leaves the bot's store too, a player moved to another streamer counts
-// for that streamer, and every place's slot count is kept, so a new world gets it back
-// (review R3-07, R3-11, R3-12). A streamer the server does not know at all (a new world)
-// is left alone: restoring puts their places back.
-func (b *Bot) followRoster(r *rosterView) string {
+// taken back there leaves the bot's store too, a slot given there to a member who linked
+// that name is kept by the bot as well, a player moved to another streamer counts for that
+// streamer, and every place's slot count is kept, so a new world gets it back (review
+// R3-07, R3-11, R3-12). A streamer the server does not know at all (a new world) is left
+// alone: restoring puts their places back.
+//
+// More than reconcileHold slots missing on the server at once are not a streamer freeing
+// slots: the server lost them (3.12.2026, a new world whose whitelist file still had the
+// players, so the restore failed and the next pass forgot every one of them). They stay
+// with the bot until "!sync restore" put them back or "!sync apply" lets them go.
+func (b *Bot) followRoster(r *rosterView, apply bool) string {
 	grantOf := func(s rosterStreamer) (store.Grant, bool) {
 		for _, g := range b.store.Grants() {
 			if (g.UUID != "" && strings.EqualFold(g.UUID, s.UUID)) || strings.EqualFold(g.Player, s.Name) {
@@ -282,20 +288,20 @@ func (b *Bot) followRoster(r *rosterView) string {
 			at[strings.ToLower(i.Name)] = s
 		}
 	}
-	var gone, moved []string
+	delete(at, "")
+	var lost []store.Invite
+	var moved []string
+	held := map[string]bool{} // player uuid or lower name the bot has an invite for
 	for _, inv := range b.store.InvitesBy("") {
+		held[strings.ToLower(inv.UUID)] = true
+		held[strings.ToLower(inv.Player)] = true
 		s, found := at[strings.ToLower(inv.UUID)]
 		if !found || inv.UUID == "" {
 			s, found = at[strings.ToLower(inv.Player)]
 		}
 		if !found {
 			if _, inviterThere := known[inv.StreamerID]; inviterThere {
-				b.store.DeleteInvite(inv.Player)
-				_, granted := b.store.Grant(inv.DiscordID)
-				if role := b.setting("role.player"); role != "" && len(b.store.InvitesOf(inv.DiscordID)) == 0 && !granted {
-					b.rest.RemoveRole(context.Background(), b.guild(), inv.DiscordID, role, "Slot taken back in game")
-				}
-				gone = append(gone, inv.Player)
+				lost = append(lost, inv)
 			}
 			continue
 		}
@@ -305,14 +311,70 @@ func (b *Bot) followRoster(r *rosterView) string {
 			moved = append(moved, inv.Player+" zu "+s.Name)
 		}
 	}
+	delete(held, "")
 	var lines []string
-	if len(gone) > 0 {
-		lines = append(lines, "Im Spiel oder im Panel entfernt, jetzt auch beim Bot: "+strings.Join(gone, ", ")+".")
+	if len(lost) > 0 {
+		var names []string
+		for _, inv := range lost {
+			names = append(names, inv.Player)
+		}
+		if len(lost) > reconcileHold && !apply {
+			lines = append(lines, fmt.Sprintf("%d vergebene Plätze kennt der Server nicht mehr: %s. Das sind mehr als %d auf einmal, deshalb bleiben sie beim Bot. `!sync restore` trägt sie auf dem Server nach, `!sync apply` nimmt sie auch beim Bot weg.",
+				len(lost), strings.Join(names, ", "), reconcileHold))
+		} else {
+			for _, inv := range lost {
+				b.store.DeleteInvite(inv.Player)
+				_, granted := b.store.Grant(inv.DiscordID)
+				if role := b.setting("role.player"); role != "" && len(b.store.InvitesOf(inv.DiscordID)) == 0 && !granted {
+					b.rest.RemoveRole(context.Background(), b.guild(), inv.DiscordID, role, "Slot taken back in game")
+				}
+			}
+			lines = append(lines, "Im Spiel oder im Panel entfernt, jetzt auch beim Bot: "+strings.Join(names, ", ")+".")
+		}
 	}
 	if len(moved) > 0 {
 		lines = append(lines, "Im Panel umgezogen: "+strings.Join(moved, ", ")+".")
 	}
+	if out := b.adoptInvites(r, grantOf, held); out != "" {
+		lines = append(lines, out)
+	}
 	return strings.Join(lines, "\n")
+}
+
+// adoptInvites keeps the slots the server has and the bot does not: given in game or in
+// the admin panel, or put back by hand after the server lost them. The bot can only keep a
+// slot whose player linked that Minecraft name on Discord; the others stay the server's.
+func (b *Bot) adoptInvites(r *rosterView, grantOf func(rosterStreamer) (store.Grant, bool), held map[string]bool) string {
+	var taken []string
+	for _, s := range r.Streamers {
+		g, ok := grantOf(s)
+		if !ok || !s.Granted {
+			continue
+		}
+		for _, i := range s.Invited {
+			if i.Name == "" || held[strings.ToLower(i.UUID)] || held[strings.ToLower(i.Name)] {
+				continue
+			}
+			ids := b.store.LinkedTo(i.Name)
+			if len(ids) != 1 {
+				continue
+			}
+			id := ids[0]
+			// one Discord account, one place
+			if _, own := b.store.Grant(id); own || len(b.store.InvitesOf(id)) > 0 {
+				continue
+			}
+			b.store.PutInvite(store.Invite{Player: i.Name, DiscordID: id, StreamerID: g.DiscordID, UUID: strings.ToLower(i.UUID), Created: time.Now()})
+			if role := b.setting("role.player"); role != "" && b.rest != nil {
+				b.rest.AddRole(context.Background(), b.guild(), id, role, "Slot given in game by "+s.Name)
+			}
+			taken = append(taken, fmt.Sprintf("%s (von %s)", i.Name, s.Name))
+		}
+	}
+	if len(taken) == 0 {
+		return ""
+	}
+	return "Auf dem Server vergeben, jetzt auch beim Bot: " + strings.Join(taken, ", ") + "."
 }
 
 // reconcileNow runs a pass and posts what it changed.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/kronwerke/bot/internal/store"
 )
@@ -88,7 +89,7 @@ func (b *Bot) restorePlaces(apply bool) (string, error) {
 	if len(grants) == 0 && len(invites) == 0 {
 		return "Server und Bot stimmen überein.", nil
 	}
-	var done, failed, open []string
+	var done, failed, open, relisted []string
 	for _, g := range grants {
 		label := g.Player + " (eigener Platz)"
 		if !apply {
@@ -128,11 +129,26 @@ func (b *Bot) restorePlaces(apply bool) (string, error) {
 		if i.UUID != "" {
 			cmd += " " + i.UUID
 		}
-		if _, err := b.serverCommand(cmd); err != nil {
+		_, err := b.serverCommand(cmd)
+		if err != nil && strings.Contains(err.Error(), "already on the whitelist") {
+			// A new world came with the old whitelist file: the player is on it, and Core,
+			// which lost who gave the slot, refuses to count them. Off the list and on again
+			// as the streamer's player.
+			if _, werr := b.console("whitelist remove " + i.Player); werr == nil {
+				if _, err = b.serverCommand(cmd); err != nil {
+					b.console("whitelist add " + i.Player) // as it was
+				}
+				relisted = append(relisted, i.Player)
+			}
+		}
+		if err != nil {
 			failed = append(failed, fmt.Sprintf("%s: %v", label, err))
 			continue
 		}
 		done = append(done, label)
+	}
+	if len(relisted) > 0 {
+		go b.keepListed(relisted)
 	}
 	var lines []string
 	if len(open) > 0 {
@@ -174,6 +190,31 @@ func (b *Bot) restoreAfterConnect(ctx context.Context) {
 	}
 	lastRestore.Store(out)
 	b.control(ctx, out)
+}
+
+// keepListed looks half a minute after players were taken off the whitelist and put back
+// whether all of them are on it: the launcher reads the whitelist file again when it
+// changes, and a name can fall out between the two steps.
+func (b *Bot) keepListed(players []string) {
+	time.Sleep(30 * time.Second)
+	out, err := b.console("whitelist list")
+	if err != nil {
+		b.events.add("restore: whitelist list: %v", err)
+		return
+	}
+	_, names, _ := strings.Cut(out, ":")
+	on := map[string]bool{}
+	for _, n := range strings.Split(names, ",") {
+		on[strings.ToLower(strings.TrimSpace(n))] = true
+	}
+	for _, p := range players {
+		if on[strings.ToLower(p)] {
+			continue
+		}
+		if _, err := b.console("whitelist add " + p); err != nil {
+			b.events.add("restore: whitelist add %s: %v", p, err)
+		}
+	}
 }
 
 func errText(err error) string {

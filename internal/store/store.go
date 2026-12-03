@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -309,6 +310,19 @@ func (s *Store) Applications() (out []Application) {
 
 func (s *Store) Link(discordID string) (mc string) {
 	s.view(func(d *data) { mc = d.Links[discordID] })
+	return
+}
+
+// LinkedTo returns the Discord ids that linked this Minecraft name, whatever its case.
+func (s *Store) LinkedTo(mc string) (ids []string) {
+	s.view(func(d *data) {
+		for id, name := range d.Links {
+			if strings.EqualFold(name, mc) {
+				ids = append(ids, id)
+			}
+		}
+	})
+	sort.Strings(ids)
 	return
 }
 

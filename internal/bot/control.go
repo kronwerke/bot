@@ -26,7 +26,7 @@ const controlHelp = "**Befehle im Kontrollkanal**\n" +
 	"`!apply-panel <kanal-id>` Bewerben-Knopf in einen Kanal posten\n" +
 	"`!apps` Bewerbungen\n" +
 	"`!invites` vergebene Plätze und eigene Plätze\n" +
-	"`!sync` Plätze mit dem Discord und dem Server abgleichen (wer weg ist oder seine Rolle verloren hat, verliert den Platz; neue Namen werden übernommen); `!sync restore` trägt fehlende Plätze auf dem Server nach; `!sync apply` entfernt auch mehr als fünf auf einmal\n" +
+	"`!sync` Plätze mit dem Discord und dem Server abgleichen (wer weg ist oder seine Rolle verloren hat, verliert den Platz; neue Namen werden übernommen); Plätze, die es nur auf dem Server gibt, übernimmt der Bot, wenn der Name verknüpft ist; `!sync restore` trägt fehlende Plätze auf dem Server nach; `!sync apply` entfernt auch mehr als fünf auf einmal\n" +
 	"`!rcon <befehl>` Befehl auf dem Minecraft-Server\n" +
 	"`!link` Verbindung zum Server-Launcher, `!link accept <fingerprint>`\n" +
 	"`!mc status|start|stop|restart [update]|cmd|console|logs|ls|cat` den Server steuern"

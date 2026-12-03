@@ -505,7 +505,7 @@ func TestTheBotFollowsChangesMadeInGame(t *testing.T) {
 		{UUID: "33333333-3333-3333-3333-333333333333", Name: "Other", Granted: true, Slots: 5,
 			Invited: []rosterPlayer{{UUID: "fedcba98-7654-3210-fedc-ba9876543210", Name: "Bobby"}}},
 	}}
-	out := b.followRoster(r)
+	out := b.followRoster(r, false)
 	if _, ok := b.store.Invite("Alice"); ok {
 		t.Fatalf("a slot taken back in game stayed: %s", out)
 	}
@@ -517,8 +517,87 @@ func TestTheBotFollowsChangesMadeInGame(t *testing.T) {
 	}
 	// a streamer the server does not know (a new world) keeps everything
 	b.store.PutInvite(store.Invite{Player: "Kept", DiscordID: "810000000000000008", StreamerID: wlStreamer, Created: time.Now()})
-	b.followRoster(&rosterView{})
+	b.followRoster(&rosterView{}, false)
 	if _, ok := b.store.Invite("Kept"); !ok {
 		t.Fatal("an empty roster removed an invite")
+	}
+}
+
+// 3.12.2026: a new world came with the old whitelist file, the restore failed for every
+// invited player, and the next pass forgot them all. Many slots missing on the server at
+// once stay with the bot.
+func TestSlotsTheServerLostStayWithTheBot(t *testing.T) {
+	b, d, _, _ := newAppBot(t)
+	for k := 0; k < 6; k++ {
+		b.store.PutInvite(store.Invite{Player: fmt.Sprintf("Guest%d", k), DiscordID: fmt.Sprint(820000000000000000 + k), StreamerID: wlStreamer, Created: time.Now()})
+	}
+	r := &rosterView{Streamers: []rosterStreamer{{UUID: "11111111-1111-1111-1111-111111111111", Name: "StreamerMC", Granted: true, Slots: 7}}}
+	out := b.followRoster(r, false)
+	if n := len(b.store.InvitesBy("")); n != 6 || !strings.Contains(out, "!sync restore") {
+		t.Fatalf("%d invites left: %s", n, out)
+	}
+	if d.sent("DELETE /guilds/") {
+		t.Fatal("a role was taken")
+	}
+	// the team says they are gone
+	b.followRoster(r, true)
+	if n := len(b.store.InvitesBy("")); n != 0 {
+		t.Fatalf("apply left %d invites", n)
+	}
+}
+
+// A slot the server has and the bot does not (given in game, in the panel, or put back by
+// hand) is kept by the bot when the player linked that name.
+func TestTheBotKeepsSlotsGivenOnTheServer(t *testing.T) {
+	b, d, _, _ := newAppBot(t)
+	b.store.SetLink(wlBob, "Bobby")
+	b.store.PutGrant(store.Grant{Player: "Bobby", DiscordID: wlBob, Kind: store.KindSeason1, Created: time.Now()})
+	r := &rosterView{Streamers: []rosterStreamer{
+		{UUID: "11111111-1111-1111-1111-111111111111", Name: "StreamerMC", Granted: true, Slots: 7, Invited: []rosterPlayer{
+			{UUID: "01234567-89AB-CDEF-0123-456789ABCDEF", Name: "alice"},  // linked by wlAlice as Alice
+			{UUID: "44444444-4444-4444-4444-444444444444", Name: "Nobody"}, // nobody linked this name
+			{UUID: "fedcba98-7654-3210-fedc-ba9876543210", Name: "Bobby"},  // has a place of their own
+		}},
+	}}
+	out := b.followRoster(r, false)
+	inv, ok := b.store.Invite("Alice")
+	if !ok || inv.DiscordID != wlAlice || inv.StreamerID != wlStreamer || inv.UUID != "01234567-89ab-cdef-0123-456789abcdef" {
+		t.Fatalf("not kept: %+v %v (%s)", inv, ok, out)
+	}
+	if !d.sent("PUT /guilds/" + defaults["guild"] + "/members/" + wlAlice + "/roles/" + defaults["role.player"]) {
+		t.Fatal("the player role was not given")
+	}
+	if n := len(b.store.InvitesBy("")); n != 1 {
+		t.Fatalf("%d invites, want Alice's alone: %s", n, out)
+	}
+	if again := b.followRoster(r, false); again != "" {
+		t.Fatalf("the second pass changed something: %s", again)
+	}
+}
+
+// The restore puts a slot back also when the player is still on the whitelist file.
+func TestRestoreTakesPlayersTheWhitelistFileStillHas(t *testing.T) {
+	b, _, rc, _ := newAppBot(t)
+	b.store.PutInvite(store.Invite{Player: "Alice", DiscordID: wlAlice, StreamerID: wlStreamer, Created: time.Now()})
+	listed := true
+	rc.answer = func(cmd string) string {
+		switch {
+		case cmd == "kw admin roster json":
+			return `OK {"defaultSlots":4,"streamers":[{"uuid":"11111111-1111-1111-1111-111111111111","name":"StreamerMC","granted":true,"slots":5,"invited":[]}]}`
+		case cmd == "whitelist remove Alice":
+			listed = false
+			return "Removed Alice from the whitelist"
+		case strings.HasPrefix(cmd, "kw admin invite ") && listed:
+			return "ERR Alice is already on the whitelist"
+		}
+		return ""
+	}
+	out, err := b.restorePlaces(true)
+	if err != nil || !strings.Contains(out, "nachgetragen: Alice") || strings.Contains(out, "Nicht nachgetragen") {
+		t.Fatalf("%v: %s", err, out)
+	}
+	cmds := strings.Join(rc.commands(), "\n")
+	if strings.Count(cmds, "kw admin invite StreamerMC Alice") != 2 || !strings.Contains(cmds, "whitelist remove Alice") {
+		t.Fatalf("commands: %s", cmds)
 	}
 }

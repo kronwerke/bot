@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.2
+
+- Slots the server lost stay with the bot (3.12.2026). A new world came with the old whitelist file: the players were still on it, Core refused to count them for their streamers again ("already on the whitelist"), and the next pass took the empty lists for slots freed in game, so the bot forgot every invited player, the website showed none, and they lost the player role.
+  - When more than five given slots are missing on the server at once, the bot keeps them and says so in the control channel. `!sync restore` puts them back on the server, `!sync apply` lets them go at the bot too.
+  - The restore takes a player who is still on the whitelist off it and on again as the streamer's player, and looks half a minute later that nobody fell off the whitelist on the way.
+  - A slot the server has and the bot does not (given in game or in the admin panel, or put back by hand) is kept by the bot when the player linked that Minecraft name: it shows on the website and in `/whitelist`, and the player gets the player role. Slots of players who linked no name stay the server's alone.
+
 ## 0.13.1
 
 - Calendar files of the website (`kalender.ics`, `en/calendar.ics`) are sent as `text/calendar`, not as plain text, so calendar apps subscribe to them. They, `termine.json` and `llms.txt` may be read by programs on other sites (`Access-Control-Allow-Origin: *`).
