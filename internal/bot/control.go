@@ -25,6 +25,7 @@ const controlHelp = "**Befehle im Kontrollkanal**\n" +
 	"`!verify-panel` Verifizierungs-Nachricht neu posten\n" +
 	"`!apply-panel <kanal-id>` Bewerben-Knopf in einen Kanal posten\n" +
 	"`!apps` Bewerbungen\n" +
+	"`!account <discord-id> <minecraft-name>` ein Mitglied mit seinem Minecraft-Namen verknüpfen, als hätte es /link benutzt\n" +
 	"`!invites` vergebene Plätze und eigene Plätze\n" +
 	"`!sync` Plätze mit dem Discord und dem Server abgleichen (wer weg ist oder seine Rolle verloren hat, verliert den Platz; neue Namen werden übernommen); Plätze, die es nur auf dem Server gibt, übernimmt der Bot, wenn der Name verknüpft ist; `!sync restore` trägt fehlende Plätze auf dem Server nach; `!sync apply` entfernt auch mehr als fünf auf einmal\n" +
 	"`!rcon <befehl>` Befehl auf dem Minecraft-Server\n" +
@@ -162,6 +163,8 @@ func (b *Bot) runControl(ctx context.Context, line, by string) string {
 			lines = append(lines, fmt.Sprintf("<@%s> %s seit %s", a.UserID, a.Status, a.Created.Format("02.01. 15:04")))
 		}
 		return strings.Join(lines, "\n")
+	case "!account":
+		return b.accountFor(ctx, rest)
 	case "!invites":
 		invs, grants := b.store.InvitesBy(""), b.store.Grants()
 		if len(invs) == 0 && len(grants) == 0 {

@@ -166,3 +166,18 @@ func TestSessionLastsSixMonthsAndIsRenewedInUse(t *testing.T) {
 		t.Fatalf("session ends %v", s.Expires)
 	}
 }
+
+func TestTheTeamLinksAnAccountForAMember(t *testing.T) {
+	b, _, _, _ := newAppBot(t)
+	if out := b.accountFor(t.Context(), "<@"+wlBob+"> BobMC"); !strings.Contains(out, "Verknüpft") {
+		t.Fatalf("answer: %s", out)
+	}
+	if got := b.store.Link(wlBob); got != "BobMC" {
+		t.Fatalf("link: %q", got)
+	}
+	for _, bad := range []string{"", wlBob, wlBob + " a b", wlBob + " no-name!"} {
+		if out := b.accountFor(t.Context(), bad); !strings.Contains(out, "So geht es") {
+			t.Fatalf("%q: %s", bad, out)
+		}
+	}
+}

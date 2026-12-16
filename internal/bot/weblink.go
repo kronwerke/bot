@@ -153,3 +153,22 @@ func (b *Bot) linkWeb(ctx context.Context, u discord.User, m *discord.Member, na
 	}
 	return "Verknüpft. Du bist auf der Whitelist und vergibst deine Plätze im Discord mit /whitelist add.", true
 }
+
+// accountFor is /link done by the team for a member ("!account <discord id> <name>"): the same
+// rules, so a streamer gets their place and slots at once.
+func (b *Bot) accountFor(ctx context.Context, rest string) string {
+	f := strings.Fields(rest)
+	if len(f) != 2 || !mcName.MatchString(f[1]) {
+		return "So geht es: `!account <discord-id> <minecraft-name>`"
+	}
+	id := strings.Trim(f[0], "<@!>")
+	m, in, err := b.member(ctx, id, true)
+	if err != nil {
+		return "Discord antwortet gerade nicht: " + err.Error()
+	}
+	if !in || m.User == nil {
+		return "Dieser Account ist nicht auf dem Discord."
+	}
+	msg, _ := b.linkWeb(ctx, *m.User, &m, f[1])
+	return fmt.Sprintf("%s (%s): %s", displayName(m), f[1], msg)
+}

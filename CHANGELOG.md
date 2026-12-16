@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.3
+
+- `!account <discord-id> <minecraft-name>` in the control channel links a member's Minecraft name for them, with the same rules as `/link`: a streamer or a Season 1 player gets their place and slots at once.
+
 ## 0.13.2
 
 - Slots the server lost stay with the bot (3.12.2026). A new world came with the old whitelist file: the players were still on it, Core refused to count them for their streamers again ("already on the whitelist"), and the next pass took the empty lists for slots freed in game, so the bot forgot every invited player, the website showed none, and they lost the player role.
